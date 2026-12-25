@@ -1,265 +1,107 @@
 # SOC114 - Malicious Attachment Detected - Phishing Alert
 
-**Author:** Ritesh Sharma
-**Platform:** LetsDefend
-**Category:** Phishing Investigation
-**Severity:** High
-**Result:** True Positive (100% playbook score)
-**Tools:** LetsDefend, Email Security, VirusTotal, Log Management, Endpoint Security
+This is a LetsDefend lab investigation which I did myself. The alert was SOC114, Malicious Attachment Detected, and the Event ID was 45. It was a high severity phishing alert.
 
-## Alert Overview
+First I opened the alert and noted the details. The mail came from accounting@cmail.carleton.ca and it was sent to richard@letsdefend.io. The subject was Invoice and the SMTP address was 49[.]234[.]43[.]39. One thing I noticed in starting only, the device action was Allowed. That means this mail was not blocked, it went to the user mailbox. So I had to check it properly because user can open it.
 
-This is my investigation of LetsDefend alert **45 - SOC114 - Malicious Attachment Detected - Phishing Alert**. It was a High severity Exchange alert. Unlike my SOC140 case, this time the **Device Action was Allowed**, which means the email reached the user's mailbox. I checked the email, scanned the attachment, followed its network connection in the logs, contained the user's machine, deleted the email, and closed the case as **True Positive**.
+![Alert details](../images/soc114/step-01.png)
 
-> This was a training lab investigation on LetsDefend. All steps below are the steps I actually performed.
+Then I went to Email Security and searched this mail. I got only 1 email with the same sender, receiver and Invoice subject.
 
-| Field | Value |
-| --- | --- |
-| Event ID | 45 |
-| Rule | SOC114 - Malicious Attachment Detected - Phishing Alert |
-| Severity | High |
-| Type | Exchange |
-| Difficulty | Beginner |
-| Event Time | 2021-01-31T15:48:30+03:00 |
-| Source Address | accounting@cmail.carleton.ca |
-| Destination Address | richard@letsdefend.io |
-| SMTP Address | 49[.]234[.]43[.]39 |
-| Email Subject | Invoice |
-| Device Action | Allowed |
-| MITRE ATT&CK (shown in alert) | T1598.001 |
+![Email search result](../images/soc114/step-02.png)
 
-## Step 1: Collect the alert details
+I opened the mail. Inside it was written that your invoice for shopping is attached. There was one attachment with a password. This type of password protected attachment in a fake invoice mail is a common phishing trick, because scanning becomes difficult.
 
-First, I opened the alert and collected the basic details: source address, destination address, SMTP address, email subject and device action.
+![Invoice mail with attachment](../images/soc114/step-03.png)
 
-The most important point here is **Device Action: Allowed**. This means the email was delivered to Richard's mailbox. So this case is more serious than a blocked email — the user could open the attachment.
+I downloaded the attachment in the lab and extracted it with the password given in the mail. Inside I got one Excel file. I did not open the file directly.
 
-![SOC114 alert details with Allowed device action](../images/soc114/step-01.png)
+![Extracted Excel file](../images/soc114/step-04.png)
 
-## Step 2: Search the email in Email Security
+I checked the file hash on VirusTotal. 32 out of 56 vendors flagged this file as malicious. It was showing trojan.mathtype/abphisher and also CVE-2017-11882 exploit. So from here it was clear that attachment is really malicious. The SHA-256 hash of the file was 44e65a641fb970031c5efed324676b5018803e0a768608d3e186152102615795.
 
-Next, I went to **Email Security** and searched for the email. The search returned **1 email**: from accounting@cmail.carleton.ca to richard@letsdefend.io, subject "Invoice", dated 2021-01-31 07:48:30, with Final Action **Unknown**.
+![VirusTotal result of the file](../images/soc114/step-05.png)
 
-![Email Security search returning one Invoice email](../images/soc114/step-02.png)
+After that I checked the Relations tab on VirusTotal to see where this file is connecting. I got 2 contacted URLs from andaluciabeach[.]net domain. One URL was downloading network.exe file, so that was looking more suspicious.
 
-## Step 3: Open the email and check the attachment
+![Contacted URLs in Relations tab](../images/soc114/step-06.png)
 
-I opened the email to verify it myself. Sender, recipient, subject and Sender IP 49[.]234[.]43[.]39 all matched the alert. The body was short: "Dear customer, Your invoice for the shopping you have done is attached. Regards."
+I scanned that network.exe URL separately on VirusTotal. 8 out of 93 vendors flagged it as malicious and it was also tagged as downloads-pe. Means this URL was downloading an exe file.
 
-The email had a password-protected attachment (`c9ad9506bcccf...91698d`). A password-protected ZIP in an unexpected "invoice" email is a common phishing trick, because it helps the file avoid simple email scanning.
+![VirusTotal result of the URL](../images/soc114/step-07.png)
 
-![Invoice phishing email with password-protected attachment](../images/soc114/step-03.png)
+Then I searched andaluciabeach[.]net in Log Management to check if any system from our network connected to this domain or not. I found 1 proxy log. The source IP was 172[.]16[.]17[.]45 and destination was 5[.]135[.]143[.]133 on port 443. So connection was made, this was not only a delivered mail case.
 
-## Step 4: Extract the attachment in the lab
+![Log for the malicious domain](../images/soc114/step-08.png)
 
-I downloaded the attachment in the lab environment and extracted it with the password given in the email. Inside there was an Excel file (`.xlsx`) with a long hash-like name ending in `...795.xlsx`. I did not open it directly — I scanned it first.
+I opened the raw log to see full detail. In raw log the process was EQNEDT32.EXE and parent process was excel.exe. Request method was GET and device action was Allowed. From this I understood the full chain, Excel file opened, Equation Editor process ran because of the exploit, and then it tried to download network.exe from the malicious domain.
 
-![Extracted xlsx file from the ZIP attachment](../images/soc114/step-04.png)
+![Raw log details](../images/soc114/step-09.png)
 
-## Step 5: Scan the file on VirusTotal
+From the source IP I searched the endpoint. I got RichardPRD machine, IP 172[.]16[.]17[.]45, Windows 10 and primary user was richard. This was the affected system.
 
-I scanned the file hash on **VirusTotal**. The result was clear: **32 out of 56 security vendors flagged this file as malicious**. The popular threat label was **trojan.mathtype/abphisher**, with threat categories trojan, phishing and downloader. The tags also showed **cve-2017-11882** and **exploit** — this file uses an old Microsoft Equation Editor vulnerability.
+![Richard endpoint details](../images/soc114/step-10.png)
 
-- **File:** `44e65a641fb970031c5efed324676b5018803e0a768608d3e186152102615795.xlsx`
-- **SHA-256:** `44e65a641fb970031c5efed324676b5018803e0a768608d3e186152102615795`
-- **Size:** 2.12 MB
-- **VirusTotal verdict:** Malicious (32/56)
+Then I checked processes running on that machine. There I saw EXCEL.EXE, outlook.exe, EQNEDT32.EXE and also some suspicious processes like ccsvchst.exe and JuicyPotato.EXE. After seeing this I decided to contain the machine.
 
-![VirusTotal result: 32 of 56 vendors flagged the xlsx file as malicious](../images/soc114/step-05.png)
+![Processes on Richard machine](../images/soc114/step-11.png)
 
-## Step 6: Check Relations — contacted URLs
+I turned on containment for RichardPRD and got the confirmation that host is contained. Now this machine was isolated from the network.
 
-Then I checked the **Relations** tab on VirusTotal to see where this file connects. It showed **2 contacted URLs** on the domain **andaluciabeach[.]net**:
+![Host contained](../images/soc114/step-12.png)
 
-- `http://andaluciabeach[.]net/image/network.exe` — 8/93 detections
-- `http://www[.]andaluciabeach[.]net/` — 0/93 detections
+After containment I deleted that malicious mail from the user inbox in Email Security, so user cannot open it again.
 
-The first URL downloads an `.exe` file, which is a strong malicious sign.
+![Deleting the malicious mail](../images/soc114/step-13.png)
 
-![VirusTotal Relations tab showing two contacted URLs](../images/soc114/step-06.png)
+Now I had all evidence with me, so I started the playbook of the case.
 
-## Step 7: Scan the malicious URL on VirusTotal
+![Incident details](../images/soc114/step-14.png)
 
-I scanned the `network.exe` URL separately. **8 out of 93 vendors flagged it as malicious** (Malware/Malicious), and VirusTotal tagged it **downloads-pe**, meaning it downloads a Windows executable. The domain resolved to 70[.]38[.]21[.]234 in this report.
+First step was Parse Email. I had already collected sender, receiver, SMTP, subject and attachment details, so I went to next step.
 
-![VirusTotal URL report: 8 of 93 vendors flagged network.exe](../images/soc114/step-07.png)
+![Parse Email step](../images/soc114/step-15.png)
 
-## Step 8: Search the domain in Log Management
+Playbook asked if there is any attachment or URL in the mail. Attachment was there, so I selected Yes.
 
-Now the important question: did anyone in our network actually connect to this domain? I searched **andaluciabeach[.]net** in **Log Management** and found **1 proxy log**:
+![Attachment question](../images/soc114/step-16.png)
 
-- **Date:** 2021-01-31 08:15:45
-- **Source:** 172[.]16[.]17[.]45 (internal host)
-- **Destination:** 5[.]135[.]143[.]133 on port 443
+Next it asked to analyse the attachment. I had already checked it on VirusTotal and it was malicious, so I selected Malicious.
 
-So yes — a real connection was made from an internal machine. This is not just a delivered email; the file was opened and it connected out.
+![Attachment analysis result](../images/soc114/step-17.png)
 
-![Log Management showing one proxy log for the malicious domain](../images/soc114/step-08.png)
+Then it asked if mail was delivered to user or not. Device action was Allowed, so mail was delivered. I selected Delivered.
 
-## Step 9: Open the raw log
+![Mail delivered question](../images/soc114/step-18.png)
 
-I opened the raw log to confirm the details:
+Next step was to delete the mail from recipient mailbox. I had already deleted it, so I completed this step.
 
-- **Process:** EQNEDT32.EXE (Equation Editor — matches CVE-2017-11882)
-- **Request URL:** `http://andaluciabeach[.]net/image/network.exe`
-- **Parent Process:** excel.exe
-- **Request Method:** GET
-- **Device Action:** Allowed
+![Delete mail step](../images/soc114/step-19.png)
 
-This is the full attack chain in one log: Excel opened the malicious file, Equation Editor exploited, and it downloaded `network.exe` from the malicious domain.
+Then playbook asked if someone opened the malicious file or URL. From logs I had already seen the connection to andaluciabeach[.]net from excel.exe and EQNEDT32.EXE, so file was opened and executed. I selected Opened.
 
-![Raw log: EQNEDT32.EXE downloading network.exe, parent excel.exe](../images/soc114/step-09.png)
+![File opened question](../images/soc114/step-20.png)
 
-## Step 10: Find Richard's endpoint
+Next was containment step. I had already contained RichardPRD machine from Endpoint Security.
 
-From the log source IP 172[.]16[.]17[.]45, I searched **Endpoint Security** and found the host **RichardPRD** (Windows 10, primary user: richard, domain letsdefend.local). This is the affected machine.
+![Containment step](../images/soc114/step-21.png)
 
-![Endpoint information for RichardPRD](../images/soc114/step-10.png)
+After that I added artifacts in the case. I added the malicious file hash, source email accounting@cmail.carleton.ca and malicious domain andaluciabeach[.]net. In screenshot hash type was selected as MD5, but actually that hash is SHA-256 because it is 64 characters long.
 
-## Step 11: Check running processes
+![Adding artifacts](../images/soc114/step-22.png)
 
-I checked the processes on RichardPRD. Along with EXCEL.EXE, outlook.exe and EQNEDT32.EXE, there were also suspicious-looking processes like **ccsvchst.exe** and **JuicyPotato.EXE**. This confirmed the machine needed containment.
+Then I wrote the analyst note in my own words. I wrote that this is a true positive alert, phishing mail contained malware, user opened the mail and it executed, we contained the user machine and deleted the mail from user inbox.
 
-![Processes on RichardPRD including EQNEDT32.EXE and JuicyPotato.EXE](../images/soc114/step-11.png)
+![Analyst note](../images/soc114/step-23.png)
 
-## Step 12: Contain the host
+In final review I selected True Positive and submitted the case.
 
-Because the malicious file executed and connected out, I turned on **Containment** for RichardPRD. The confirmation showed **"Host contained"**, so the machine was isolated from the network.
+![True Positive selected](../images/soc114/step-24.png)
 
-![Host contained confirmation for RichardPRD](../images/soc114/step-12.png)
+Case closed as True Positive with 100 percent playbook score. Playbook answers also confirmed that mail was delivered and malicious file was opened.
 
-## Step 13: Delete the email from the user's inbox
+![Case closed](../images/soc114/step-25.png)
 
-Next, I deleted the malicious email from Richard's mailbox in Email Security, so it cannot be opened again.
+From this case I learned one important thing. If device action is Allowed, then we should not treat it like a normal phishing mail. We have to check logs, check endpoint and contain the machine fast if file is executed. Also raw log is very helpful, because from raw log only I got the full story of excel.exe to EQNEDT32.EXE to network.exe download.
 
-![Delete confirmation for the malicious email](../images/soc114/step-13.png)
-
-## Step 14: Open the case playbook
-
-After collecting all evidence and containing the host, I opened the case and started the playbook.
-
-![Incident details for SOC114](../images/soc114/step-14.png)
-
-## Step 15: Parse Email
-
-The first playbook step was **Parse Email**. I had already collected the sender, recipient, SMTP address, subject and attachment details in Steps 1–3, so I moved to the next step.
-
-![Parse Email playbook step](../images/soc114/step-15.png)
-
-## Step 16: Attachment or URL? Yes
-
-The playbook asked if the email contains an attachment or URL. The email had a password-protected attachment, so I selected **Yes**.
-
-![Attachment or URL question answered Yes](../images/soc114/step-16.png)
-
-## Step 17: Analyze attachment — Malicious
-
-I had already scanned the attachment on VirusTotal and it was confirmed malicious (32/56), so I selected **Malicious**.
-
-![Analyze attachment step answered Malicious](../images/soc114/step-17.png)
-
-## Step 18: Was the mail delivered? Yes
-
-The playbook asked if the mail was delivered to the user. From the alert, the **Device Action was Allowed**, so the mail was delivered. I selected **Delivered**.
-
-![Mail delivery question answered Delivered](../images/soc114/step-18.png)
-
-## Step 19: Delete email from recipient
-
-The playbook asked to delete the malicious email from the user's mailbox, which I had already done in Step 13.
-
-![Delete email playbook step](../images/soc114/step-19.png)
-
-## Step 20: Did someone open the malicious file? Yes
-
-The playbook asked if someone opened the malicious file/URL. From Log Management, the connection to andaluciabeach[.]net was made by EQNEDT32.EXE with parent excel.exe, so the file was opened and executed. I selected **Opened**.
-
-![Opened question answered based on log evidence](../images/soc114/step-20.png)
-
-## Step 21: Containment
-
-The playbook asked to contain the user machine in Endpoint Security, which I had already done in Step 12.
-
-![Containment playbook step](../images/soc114/step-21.png)
-
-## Step 22: Add artifacts
-
-Then I added the artifacts to the case:
-
-| Artifact | Type | Comment |
-| --- | --- | --- |
-| `44e65a641fb970031c5efed324676b5018803e0a768608d3e186152102615795` | SHA-256 Hash | Malicious file hash |
-| accounting@cmail.carleton.ca | Email Sender | Source email fraud |
-| andaluciabeach[.]net | Domain | Malicious connection |
-
-Note: in the screenshot the hash artifact is labelled "MD5 Hash", but the value is 64 characters long, which is a SHA-256 hash. I corrected the type in this table.
-
-![Adding artifacts to the case](../images/soc114/step-22.png)
-
-## Step 23: Analyst note
-
-I wrote my analyst note in simple words: this is a True Positive alert, this phishing email contains malware, the user opened the mail and it executed, we contained the user machine and deleted the mail from the user's inbox.
-
-![My analyst note](../images/soc114/step-23.png)
-
-## Step 24: Review and submit — True Positive
-
-I selected **True Positive** as the final result and submitted the case.
-
-![Review and submit with True Positive selected](../images/soc114/step-24.png)
-
-## Step 25: Case closed — True Positive
-
-Finally, the case was closed with result **True Positive**, a **100% playbook score (20/20)** and SLA 32.82. The playbook answers confirm: mail **Delivered**, malicious file **Opened**.
-
-![Closed alert marked True Positive with 100 percent playbook score](../images/soc114/step-25.png)
-
-## IOC Summary
-
-| Indicator | Type | Verdict |
-| --- | --- | --- |
-| accounting@cmail.carleton.ca | Sender Email | Phishing |
-| 49[.]234[.]43[.]39 | SMTP IP | Suspicious |
-| `44e65a641fb970031c5efed324676b5018803e0a768608d3e186152102615795` | SHA-256 | Malicious (32/56) |
-| andaluciabeach[.]net | Domain | Malicious |
-| `http://andaluciabeach[.]net/image/network.exe` | URL | Malicious (8/93) |
-| 70[.]38[.]21[.]234 | IP (VirusTotal URL report) | Malicious |
-| 5[.]135[.]143[.]133 | Destination IP (proxy log) | Malicious connection |
-| RichardPRD / 172[.]16[.]17[.]45 | Affected Host | Contained |
-
-## MITRE ATT&CK Mapping
-
-The alert itself shows **T1598.001** (Phishing for Information: Spearphishing Attachment). The same activity also matches the Initial Access technique below, because the attachment was delivered and executed:
-
-| Tactic | Technique | ID |
-| --- | --- | --- |
-| Reconnaissance | Phishing for Information: Spearphishing Attachment | T1598.001 (shown in alert) |
-| Initial Access | Phishing: Spearphishing Attachment | T1566.001 |
-| Execution | Exploitation for Client Execution (CVE-2017-11882) | T1203 |
-| Command and Control | Application Layer Protocol: Web Protocols | T1071.001 |
-
-## Final Conclusion
-
-This was a **True Positive** phishing alert, and more serious than a blocked email. The "Invoice" email was **delivered** to Richard, the malicious Excel attachment was **opened**, it exploited CVE-2017-11882 through EQNEDT32.EXE, and it connected to andaluciabeach[.]net to download `network.exe`. I contained the host RichardPRD, deleted the email from the inbox, and closed the case as True Positive with a 100% playbook score.
-
-## Containment Actions Taken
-
-- Contained the affected host **RichardPRD** (172[.]16[.]17[.]45) in Endpoint Security.
-- Deleted the malicious email from the user's mailbox.
-- Added the file hash, sender email and malicious domain as case artifacts.
-- Recommended next steps in a real SOC: block andaluciabeach[.]net and its IPs at the proxy/firewall, hunt for the same hash and sender across other mailboxes and endpoints, and reimage or fully scan the contained host before releasing it.
-
-## Lessons Learned
-
-- **Device Action decides urgency.** "Allowed" means the user was exposed — check execution and contain fast.
-- Never open an unknown attachment directly. Scan it first, and check the Relations tab for contacted URLs.
-- The raw log told the full story: parent process excel.exe → EQNEDT32.EXE → download. Always open the raw log, not just the log list.
-- An old CVE (CVE-2017-11882) is still used in phishing. Patching Office matters.
-- Raw email headers were not available to check in this lab, so I could not verify SPF/DKIM/DMARC for this message. In a real case, I would check the Authentication-Results header before closing.
-- Check the artifact type before saving — a 64-character hash is SHA-256, not MD5.
-
-## References
-
-- LetsDefend SOC114 alert and playbook
-- VirusTotal file report (32/56) and URL report (8/93)
-- CVE-2017-11882 — Microsoft Office Equation Editor vulnerability
+One thing I could not check in this lab was email headers, so SPF, DKIM and DMARC I could not verify. In a real case I will check headers also before closing the case.
