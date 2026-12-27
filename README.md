@@ -10,6 +10,7 @@ Every write-up documents the actual steps I performed in the lab: alert triage, 
 | --- | --- | --- | --- | --- |
 | SOC140 - Phishing Mail Detected - Suspicious Task Scheduler | Phishing Investigation | Medium | True Positive | [Read](writeups/SOC140-PhishingMailDetected-SuspiciousTaskScheduler.md) |
 | SOC114 - Malicious Attachment Detected - Phishing Alert | Phishing Investigation | High | True Positive | [Read](writeups/SOC114-MaliciousAttachmentDetected-PhishingAlert.md) |
+| SOC165 - Possible SQL Injection Payload Detected | Web Attack Investigation | High | True Positive | [Read](writeups/SOC165-PossibleSQLInjectionPayloadDetected.md) |
 
 ## Tools I use
 
